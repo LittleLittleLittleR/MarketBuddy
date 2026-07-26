@@ -1,47 +1,81 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LineChart, Loader2, Film, Volume2, VolumeX } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { LineChart, Loader2, Film, Volume2, VolumeX, Maximize, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { fetchLatestVideo } from '@/api/videos';
 import type { VideoFeedItem } from '@/types/video';
 
 interface VideoCardProps {
   video: VideoFeedItem;
   isActive: boolean;
-  shouldLoad: boolean;
-  isAdding: boolean;
-  onAddToWatchlist: (ticker: string) => void;
+  isRemoving: boolean;
+  muted: boolean;
+  onSetMuted: (value: boolean) => void;
+  onUnfollow: (ticker: string) => void;
 }
 
-// mounted only when card is within the load window
-// state resets whenever it mounts/unmounts
-function VideoPlayer({ url, isActive }: { url: string; isActive: boolean }) {
+interface VideoPlayerProps {
+  url: string;
+  isActive: boolean;
+  muted: boolean;
+  onSetMuted: (value: boolean) => void;
+}
+
+function VideoPlayer({ url, isActive, muted, onSetMuted }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [isMuted, setIsMuted] = useState(true);
+  const [forcedMute, setForcedMute] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // play/pause based on whether card is the one currently in view
+  const effectiveMuted = muted || forcedMute;
+
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
 
     if (isActive) {
       el.play().catch(() => {
-        // autoplay can be blocked before user interaction
+        if (!muted) {
+          el.muted = true;
+          setForcedMute(true);
+          el.play().catch(() => {});
+        }
       });
     } else {
       el.pause();
       el.currentTime = 0;
     }
-  }, [isActive]);
+  }, [isActive, muted]);
+
+  const toggleMute = () => {
+    if (effectiveMuted) {
+      setForcedMute(false);
+      onSetMuted(false);
+    } else {
+      onSetMuted(true);
+    }
+  };
+
+  const enterFullscreen = () => {
+    const el = videoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+      | null;
+    if (!el) return;
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    } else if (el.webkitEnterFullscreen) {
+      el.webkitEnterFullscreen();
+    }
+  };
 
   return (
     <>
       <video
         ref={videoRef}
         src={url}
-        muted={isMuted}
+        muted={effectiveMuted}
         loop
         playsInline
         preload="metadata"
@@ -55,36 +89,90 @@ function VideoPlayer({ url, isActive }: { url: string; isActive: boolean }) {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => setIsMuted((m) => !m)}
-        aria-label={isMuted ? 'Unmute' : 'Mute'}
-        className="absolute top-4 right-4 rounded-full bg-black/50 p-2 text-white backdrop-blur-sm hover:bg-black/70"
-      >
-        {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-      </button>
+      <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={toggleMute}
+          aria-label={effectiveMuted ? 'Unmute' : 'Mute'}
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm hover:bg-black/70"
+        >
+          {effectiveMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+        </button>
+        <button
+          type="button"
+          onClick={enterFullscreen}
+          aria-label="Fullscreen"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm hover:bg-black/70"
+        >
+          <Maximize className="h-5 w-5" />
+        </button>
+      </div>
     </>
   );
 }
 
-export function VideoCard({ video, isActive, shouldLoad, isAdding, onAddToWatchlist }: VideoCardProps) {
+export function VideoCard({
+  video,
+  isActive,
+  isRemoving,
+  muted,
+  onSetMuted,
+  onUnfollow,
+}: VideoCardProps) {
   const navigate = useNavigate();
 
+  const { data: status } = useQuery({
+    queryKey: ['video', video.ticker],
+    queryFn: () => fetchLatestVideo(video.ticker),
+    enabled: isActive,
+    refetchInterval: (query) =>
+      query.state.data?.status === 'PENDING' ? 10_000 : false,
+    staleTime: 5 * 60_000,
+  });
+
+  const url = status?.url ?? null;
   const isPositive = (video.change_percent ?? 0) >= 0;
 
-  return (
-    <div className="relative h-full w-full snap-start snap-always flex items-center justify-center bg-black">
-      {shouldLoad ? (
-        <VideoPlayer url={video.url} isActive={isActive} />
-      ) : (
+  const renderMedia = () => {
+    if (!isActive) {
+      return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-black text-white/40">
           <Film className="h-8 w-8" />
           <span className="text-xs font-medium">{video.ticker}</span>
         </div>
-      )}
+      );
+    }
 
-      {/* bottom info + actions overlay */}
-      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-5 pt-16">
+    if (url) {
+      return (
+        <VideoPlayer url={url} isActive={isActive} muted={muted} onSetMuted={onSetMuted} />
+      );
+    }
+
+    if (status?.status === 'PENDING') {
+      return (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-black px-8 text-center text-white/70">
+          <Loader2 className="h-8 w-8 animate-spin" />
+          <p className="text-sm font-medium text-white">
+            No video yet — generating this summary
+          </p>
+          <p className="text-xs text-white/60">This can take a moment. Please wait…</p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-black">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  };
+
+  return (
+    <div className="relative h-full w-full snap-start snap-always flex items-center justify-center bg-black">
+      {renderMedia()}
+
+      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-5 pt-16 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <div className="min-w-0 text-white">
           <p className="text-lg font-bold tracking-tight">{video.ticker}</p>
           <p className="truncate text-sm text-white/80">{video.company_name}</p>
@@ -110,25 +198,22 @@ export function VideoCard({ video, isActive, shouldLoad, isAdding, onAddToWatchl
           <div className="flex flex-col items-center gap-1">
             <Button
               size="icon-lg"
-              variant={video.is_watched ? 'secondary' : 'default'}
-              disabled={video.is_watched || isAdding}
+              variant="secondary"
+              disabled={isRemoving}
               onClick={() => {
-                if (video.is_watched) return;
-                onAddToWatchlist(video.ticker);
-                toast.success(`Added ${video.ticker} to watchlist`);
+                onUnfollow(video.ticker);
+                toast.success(`Removed ${video.ticker} from watchlist`);
               }}
               className="rounded-full"
-              aria-label="Add to watchlist"
+              aria-label="Remove from watchlist"
             >
-              {isAdding ? (
+              {isRemoving ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
-                <span className="text-xl leading-none">{video.is_watched ? '★' : '☆'}</span>
+                <Star className="h-5 w-5 fill-current" />
               )}
             </Button>
-            <span className="text-[10px] text-white/80">
-              {video.is_watched ? 'Watching' : 'Watch'}
-            </span>
+            <span className="text-[10px] text-white/80">Following</span>
           </div>
 
           <div className="flex flex-col items-center gap-1">

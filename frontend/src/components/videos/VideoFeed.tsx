@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2, Film } from 'lucide-react';
+import { Loader2, Film, ChevronUp } from 'lucide-react';
 import { videoFeedHooks } from '@/hooks/videos';
 import { watchlistHooks } from '@/hooks/watchlist';
-import { useRealtimePrice } from '@/context/RealtimePriceContext';
+import { useVideoPrefs } from '@/hooks/useVideoPrefs';
 import { VideoCard } from './VideoCard';
 import type { VideoFeedItem } from '@/types/video';
 
@@ -14,10 +14,11 @@ interface VideoFeedProps {
 
 export function VideoFeed({ enabled }: VideoFeedProps) {
   const queryClient = useQueryClient();
-  const { subscribeToTicker } = useRealtimePrice();
+  const { muted, setMuted, scrollHintSeen, markScrollHintSeen } = useVideoPrefs();
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeTicker, setActiveTicker] = useState<string | null>(null);
-  const [addingTicker, setAddingTicker] = useState<string | null>(null);
+  const [removingTicker, setRemovingTicker] = useState<string | null>(null);
+  const [hintDismissed, setHintDismissed] = useState(false);
 
   const { data: videos = [], isLoading, isError, refetch } = useQuery<VideoFeedItem[]>({
     queryKey: ['videoFeed'],
@@ -26,10 +27,8 @@ export function VideoFeed({ enabled }: VideoFeedProps) {
     staleTime: 60_000,
   });
 
-  // default to the first video
   const displayedActiveTicker = activeTicker ?? videos[0]?.ticker ?? null;
 
-  // track which card is centered or in-view
   useEffect(() => {
     const container = containerRef.current;
     if (!container || videos.length === 0) return;
@@ -52,22 +51,32 @@ export function VideoFeed({ enabled }: VideoFeedProps) {
     return () => observer.disconnect();
   }, [videos]);
 
-  const addWatchlistMutation = useMutation({
+  const showHint = !scrollHintSeen && !hintDismissed && videos.length > 1;
+
+  useEffect(() => {
+    if (!showHint) return;
+    const timer = setTimeout(() => {
+      setHintDismissed(true);
+      markScrollHintSeen();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [showHint, markScrollHintSeen]);
+
+  const unfollowMutation = useMutation({
     mutationFn: async (ticker: string) => {
-      setAddingTicker(ticker);
-      await watchlistHooks.addStock(ticker);
+      setRemovingTicker(ticker);
+      await watchlistHooks.deleteStock(ticker);
     },
-    onSuccess: (_, ticker) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlistPrices'] });
       queryClient.invalidateQueries({ queryKey: ['videoFeed'] });
-      subscribeToTicker(ticker);
     },
     onError: (error, ticker) => {
-      toast.error(`Could not add ${ticker} to watchlist`, {
+      toast.error(`Could not remove ${ticker}`, {
         description: error instanceof Error ? error.message : 'Please try again.',
       });
     },
-    onSettled: () => setAddingTicker(null),
+    onSettled: () => setRemovingTicker(null),
   });
 
   if (!enabled) return null;
@@ -98,37 +107,40 @@ export function VideoFeed({ enabled }: VideoFeedProps) {
     return (
       <div className="flex h-[70vh] flex-col items-center justify-center gap-2 text-center text-muted-foreground">
         <Film className="h-8 w-8" />
-        <p className="text-sm">No video summaries available yet.</p>
-        <p className="text-xs">Check back once today's videos have been generated.</p>
+        <p className="text-sm">You're not watching any stocks yet.</p>
+        <p className="text-xs">Add some to your watchlist to get video summaries.</p>
       </div>
     );
   }
 
-  const activeIndex = videos.findIndex((v) => v.ticker === displayedActiveTicker);
-
   return (
-    <div
-      ref={containerRef}
-      className="h-[75vh] w-full max-w-md mx-auto snap-y snap-mandatory overflow-y-scroll rounded-lg border border-border/60 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {videos.map((video, index) => {
-        // only mount the actual <video> for the active card and its immediate
-        // neighbors (one above, one below) so scrolling into them feels instant,
-        // instead of eagerly loading every video in the feed up front
-        const shouldLoad = activeIndex === -1 || Math.abs(index - activeIndex) <= 1;
-
-        return (
+    <div className="relative mx-auto w-full max-w-md">
+      <div
+        ref={containerRef}
+        className="h-[85vh] w-full snap-y snap-mandatory overflow-y-scroll rounded-lg border border-border/60 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:h-[75vh]"
+      >
+        {videos.map((video) => (
           <div key={video.ticker} data-ticker={video.ticker} className="h-full w-full">
             <VideoCard
               video={video}
               isActive={displayedActiveTicker === video.ticker}
-              shouldLoad={shouldLoad}
-              isAdding={addingTicker === video.ticker}
-              onAddToWatchlist={(ticker) => addWatchlistMutation.mutate(ticker)}
+              isRemoving={removingTicker === video.ticker}
+              muted={muted}
+              onSetMuted={setMuted}
+              onUnfollow={(ticker) => unfollowMutation.mutate(ticker)}
             />
           </div>
-        );
-      })}
+        ))}
+      </div>
+
+      {showHint && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-24 flex flex-col items-center gap-1 text-white">
+          <ChevronUp className="h-7 w-7 animate-bounce drop-shadow-lg" />
+          <span className="rounded-full bg-black/60 px-3 py-1 text-xs font-medium backdrop-blur-sm">
+            Swipe up for more
+          </span>
+        </div>
+      )}
     </div>
   );
 }
