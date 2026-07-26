@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, BackgroundTasks
-from upstash_redis.asyncio import Redis
+from fastapi import APIRouter, BackgroundTasks, Depends
 from loguru import logger
+from upstash_redis.asyncio import Redis
 
+from app.dependencies import get_stock_service
 from app.dependencies.auth import get_current_user
 from app.dependencies.redis_client import get_redis
 from app.dependencies.s3_client import get_presigned_url
-from app.dependencies import get_stock_service
 from app.services.stock_analysis import StockAnalysisService
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
