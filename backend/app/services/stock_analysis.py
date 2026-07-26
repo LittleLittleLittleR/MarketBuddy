@@ -113,16 +113,26 @@ class StockAnalysisService:
         return []
 
     async def scrape_and_summarise(self, ticker: str, context: str):
-        prompt = f"You are a professional stock analysis that does deep research into stock movement and news of {ticker}. With all news snippets about the following stock Information. Return '[text]'. Tell me everything that happened based on the context. Always ensure that the data is verified before returning the result. Give me ALL the key points within the summary"
+        prompt = (
+            f"You are a professional stock analyst doing deep research into the price "
+            f"movement and news of {ticker}. Write a factual summary covering ALL the key "
+            f"points of what happened. Verify the data before including it.\n\n"
+            f"Write the summary directly as a series of factual statements about the "
+            f"events themselves. Do NOT frame or introduce the summary, and do NOT refer "
+            f"to your sources or timeframe. Never use phrases such as 'based on the "
+            f"snippets', 'based on the context', 'according to the news', 'the article "
+            f"discusses', 'in the last 24 hours', 'recently', or anything similar. Do not "
+            f"mention snippets, articles, context, sources, or time windows at all — just "
+            f"state what happened."
+        )
 
-        # return context
         response = await self.ai_client.chat.completions.create(
             model="gpt-4o",
             messages=[
                 {"role": "system", "content": prompt},
                 {
                     "role": "user",
-                    "content": f"Here is the following news in the last 24hours \n\nContent: {context}",
+                    "content": f"Source material for {ticker}:\n\n{context}",
                 },
             ],
         )

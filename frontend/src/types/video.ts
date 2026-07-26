@@ -13,8 +13,6 @@ export interface VideoFeedEntry {
 export interface VideoFeedItem {
   ticker: string;
   company_name: string;
-  url: string;
   current_price: number | null;
   change_percent: number | null;
-  is_watched: boolean;
 }
