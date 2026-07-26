@@ -11,6 +11,21 @@ from app.services.stock_analysis import StockAnalysisService
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 
 
+async def _scan_tracked_tickers(redis: Redis) -> list[str]:
+    cursor = 0
+    tickers: list[str] = []
+    while True:
+        cursor, raw_batch = await redis.sscan(
+            "portfolio:tickers", cursor=cursor, count=1000
+        )
+        tickers.extend(
+            t if isinstance(t, str) else t.decode() for t in raw_batch
+        )
+        if cursor == 0:
+            break
+    return tickers
+
+
 async def _generate_for_ticker(
     ticker: str,
     service: StockAnalysisService,
@@ -41,6 +56,32 @@ async def _generate_for_ticker(
 
     finally:
         await redis.delete(f"stock:{ticker}:video:pending")
+
+
+@router.get("")
+async def list_videos(
+    redis: Redis = Depends(get_redis),
+    current_user=Depends(get_current_user),
+):
+    """
+    returns ready daily video (ticker + signed S3 url) across all
+    tracked tickers.
+    """
+    tickers = await _scan_tracked_tickers(redis)
+    if not tickers:
+        return {"videos": []}
+
+    videos = []
+    for ticker in tickers:
+        ticker_upper = ticker.upper()
+        s3_key = await redis.get(f"stock:{ticker_upper}:video:daily")
+        if not s3_key:
+            continue
+        key = s3_key if isinstance(s3_key, str) else s3_key.decode()
+        signed_url = await get_presigned_url(key)
+        videos.append({"ticker": ticker_upper, "url": signed_url})
+
+    return {"videos": videos}
 
 
 @router.get("/{ticker}/latest")

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { supabase } from '@/lib/supabase';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+import { fetchLatestVideo } from '@/api/videos';
+import type { VideoStatusResponse } from '@/types/video';
 
 const VIDEO_POLL_INTERVAL_MS = 5000;
 const MAX_VIDEO_POLLS = 36;
@@ -11,10 +11,7 @@ interface StockNarrativeProps {
   ticker: string;
 }
 
-interface VideoStatus {
-  url: string | null;
-  status: 'READY' | 'PENDING';
-}
+type VideoStatus = VideoStatusResponse;
 
 interface SummaryRow {
   ticker: string;
@@ -33,18 +30,6 @@ async function fetchLatestSummary(ticker: string): Promise<SummaryRow | null> {
 
   if (error || !data) return null;
   return data as SummaryRow;
-}
-
-async function fetchLatestVideo(ticker: string): Promise<VideoStatus> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
-
-  const res = await fetch(`${API_BASE_URL}/api/videos/${encodeURIComponent(ticker)}/latest`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-
-  if (!res.ok) return { url: null, status: 'PENDING' };
-  return res.json();
 }
 
 export function StockNarrative({ ticker }: StockNarrativeProps) {

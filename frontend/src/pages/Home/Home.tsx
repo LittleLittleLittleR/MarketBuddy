@@ -9,6 +9,7 @@ import type { PortfolioTradeDisplay } from '@/types/trade'
 
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar'
 import Summaries from '@/components/feed/Summaries'
+import { VideoFeed } from '@/components/videos/VideoFeed'
 import { SharePopup } from '@/components/feed/Share'
 import { WatchlistHeader } from '@/components/dashboard/WatchlistHeader'
 import { PortfolioHeader } from '@/components/dashboard/PortfolioHeader'
@@ -192,7 +193,7 @@ const Home = () => {
 
         {/* VIDEOS */}
         <TabsContent value="videos" className="text-muted-foreground">
-          videos coming soon...
+          <VideoFeed enabled={activeTab === 'videos'} />
         </TabsContent>
 
       </Tabs>
