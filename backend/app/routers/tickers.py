@@ -4,6 +4,7 @@ from upstash_redis.asyncio import Redis
 from app.dependencies.redis_client import get_redis
 from app.services.ticker_worker import TickerScraperService
 from app.utils.ticker_validator import ticker_exists
+from app.utils.rate_limit import rate_limit
 from app.utils.time_utils import last_market_close, is_market_open, annotate_freshness
 import json
 from app.dependencies.auth import get_current_user
@@ -12,7 +13,10 @@ from loguru import logger
 router = APIRouter(prefix="/api/tickers", tags=["tickers"])
 
 
-@router.post("")
+@router.post(
+    "",
+    dependencies=[Depends(rate_limit(limit=60, window_s=60, bucket="tickers"))],
+)
 async def get_live_ticker_prices(
     tickers: StocksRequest,
     background_tasks: BackgroundTasks,

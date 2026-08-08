@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 
 
@@ -24,4 +24,4 @@ class StockReport(BaseModel):
 
 
 class StocksRequest(BaseModel):
-    tickers: List[str]
+    tickers: List[str] = Field(..., max_length=50, min_length=1)
