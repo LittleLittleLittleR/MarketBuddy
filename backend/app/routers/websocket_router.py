@@ -7,6 +7,7 @@ from app.services.portfolio_digest_service import PortfolioDigestService
 from app.dependencies.supabase_client import get_supabase
 from app.dependencies.redis_client import get_redis
 from app.utils.ticker_validator import ticker_exists
+from app.utils.rate_limit import _hit
 from app.utils.time_utils import last_market_close, is_market_open, annotate_freshness
 from loguru import logger
 
@@ -77,7 +78,20 @@ async def websocket_prices_endpoint(websocket: WebSocket, token: str | None = No
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
 
-    if len(user_tickers) != 0:
+    # validate before the bulk add — a bogus symbol saved in a user's watchlist /
+    # portfolio must not leak into the global scrape set on every reconnect
+    if user_tickers:
+        valid_flags = await asyncio.gather(
+            *[ticker_exists(redis_client, t) for t in user_tickers]
+        )
+        invalid_tickers = [t for t, ok in zip(user_tickers, valid_flags) if not ok]
+        if invalid_tickers:
+            logger.warning(
+                f"[WS_CONNECT] User {user_id} skipping invalid tickers: {invalid_tickers}"
+            )
+        user_tickers = [t for t, ok in zip(user_tickers, valid_flags) if ok]
+
+    if user_tickers:
         await redis_client.sadd("portfolio:tickers", *user_tickers)
 
     await ws_manager.connect(websocket)
@@ -128,6 +142,21 @@ async def websocket_prices_endpoint(websocket: WebSocket, token: str | None = No
                 logger.info(
                     f"[WS_ACTION] User {user_id} requested stream subscription for: {new_ticker}"
                 )
+
+                if not await _hit(
+                    redis_client,
+                    f"ratelimit:ws_sub:{user_id}",
+                    limit=30,
+                    window_s=60,
+                ):
+                    await websocket.send_json(
+                        {
+                            "type": "SUBSCRIBE_ERROR",
+                            "ticker": new_ticker,
+                            "reason": "Rate limit exceeded",
+                        }
+                    )
+                    continue
 
                 if not await ticker_exists(redis_client, new_ticker):
                     await websocket.send_json(

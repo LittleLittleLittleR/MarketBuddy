@@ -31,11 +31,21 @@ class FakeRedis:
     async def hmset(self, key, mapping):
         pass
 
+    async def incr(self, key):
+        self.store[key] = self.store.get(key, 0) + 1
+        return self.store[key]
+
+    async def expire(self, key, seconds):
+        return True
+
 
 @pytest.fixture
 def fake_redis():
     redis = FakeRedis()
-    app.dependency_overrides[get_current_user] = lambda: {"email": "test@test.com"}
+    app.dependency_overrides[get_current_user] = lambda: {
+        "email": "test@test.com",
+        "sub": "test-user-id",
+    }
     app.dependency_overrides[get_redis] = lambda: redis
     yield redis
     app.dependency_overrides.pop(get_current_user, None)

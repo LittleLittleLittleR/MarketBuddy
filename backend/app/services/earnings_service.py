@@ -13,6 +13,8 @@ from app.repositories.earnings_repo import EarningsRepository
 ET = zoneinfo.ZoneInfo("America/New_York")
 SGT = zoneinfo.ZoneInfo("Asia/Singapore")
 
+_EARNINGS_TTL_SECONDS = 2592000  # 30 days; orphaned keys self-clean, re-fetched near earnings
+
 
 def _redis_key(ticker: str) -> str:
     return f"stock:{ticker}:earnings"
@@ -107,7 +109,9 @@ class EarningsService:
 
     async def fetch_and_store(self, ticker: str) -> dict:
         data = await asyncio.to_thread(_fetch_earnings_data, ticker)
-        await self.redis_client.set(_redis_key(ticker), json.dumps(data))
+        await self.redis_client.set(
+            _redis_key(ticker), json.dumps(data), ex=_EARNINGS_TTL_SECONDS
+        )
         logger.info(f"[earnings] stored {ticker} in Redis")
 
         if self._repo:

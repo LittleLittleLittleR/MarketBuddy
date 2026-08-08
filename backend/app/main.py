@@ -36,6 +36,7 @@ from app.services.video_builder import batch_fetch_chart_data
 from app.services.portfolio_digest_service import PortfolioDigestService
 from app.services.email_service import send_monthly_digest
 from app.repositories.email_job_repo import EmailJobRepository
+from app.utils.ticker_validator import note_ticker_result
 from datetime import datetime, timezone
 
 logger.remove()
@@ -114,11 +115,13 @@ async def daily_analysis_scheduler():
                     try:
                         links = await analysis_service.fetch_news_links(ticker=ticker)
                         if not links:
+                            await note_ticker_result(redis_client, ticker, ok=False)
                             return ticker, None, None
                         context = "\n".join(
                             [f"[{a.title}: {a.snippet}]" for a in links]
                         )
                         await analysis_service.scrape_and_summarise(ticker, context)
+                        await note_ticker_result(redis_client, ticker, ok=True)
                         """
                         await analysis_service.generate_daily_video(
                             ticker,
