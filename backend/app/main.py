@@ -1,4 +1,5 @@
 import sys
+import json
 
 from loguru import logger
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,7 +35,13 @@ from app.services.websocket_manager import ws_manager
 from app.services.earnings_service import EarningsService
 from app.services.video_builder import batch_fetch_chart_data
 from app.services.portfolio_digest_service import PortfolioDigestService
-from app.services.email_service import send_monthly_digest
+from app.services.email_service import send_monthly_digest, send_price_alert
+from app.services.price_alert_service import (
+    get_active_alerts,
+    get_active_alert_tickers,
+    claim_alert,
+    is_triggered,
+)
 from app.repositories.email_job_repo import EmailJobRepository
 from app.utils.ticker_validator import note_ticker_result
 from datetime import datetime, timezone
@@ -245,6 +252,7 @@ async def earnings_scheduler():
 
 async def on_the_dot_clock_scheduler():
     scraper = TickerScraperService(redis_client, max_sub_batch_size=10)
+    supabase = await get_supabase()
 
     logger.info("[MINUTE_SCHEDULER]: Starting scheduler...")
     while True:
@@ -268,9 +276,15 @@ async def on_the_dot_clock_scheduler():
                 logger.debug("Market not open. Skipping cycle.")
                 continue
 
-            if len(ws_manager.all_connections) == 0:
-                logger.debug("No connections. Skipping cycle.")
-                continue  # no connections dont need to poll
+            try:
+                alert_tickers = await get_active_alert_tickers(supabase)
+            except Exception as e:
+                logger.warning(f"[MINUTE_SCHEDULER] Could not fetch alert tickers: {e}")
+                alert_tickers = set()
+
+            if len(ws_manager.all_connections) == 0 and not alert_tickers:
+                logger.debug("No connections and no active alerts. Skipping cycle.")
+                continue
 
             # global clock lock to safeguard against overlapping loops
             clock_lock = await redis_client.set("lock:clock_sweep", "1", nx=True, ex=55)
@@ -280,7 +294,9 @@ async def on_the_dot_clock_scheduler():
 
             logger.info("Starting global 1-minute sweep...")
 
-            all_tracked_tickers = list(ws_manager.ticker_subscriptions.keys())
+            all_tracked_tickers = list(
+                set(ws_manager.ticker_subscriptions.keys()) | alert_tickers
+            )
 
             if all_tracked_tickers:
                 fresh_data = await scraper.scrape_and_cache_batch(
@@ -336,6 +352,84 @@ async def market_close_scheduler():
 
         except Exception as e:
             logger.exception(f"[CLOSE_SCHEDULER_ERROR]: {e}")
+            await asyncio.sleep(60)
+
+
+async def _process_price_alert(alert: dict, prices: dict, supabase) -> None:
+    ticker = alert["stock_ticker"]
+    entry = prices.get(ticker)
+    if not entry:
+        return
+
+    price = entry.get("price")
+    opening_price = entry.get("open")
+    if not is_triggered(alert["condition"], alert["threshold"], price, opening_price):
+        return
+
+    claimed = await claim_alert(supabase, alert["id"])
+    if not claimed:
+        return
+
+    user_resp = await supabase.auth.admin.get_user_by_id(alert["user_id"])
+    user_email = user_resp.user.email if user_resp and user_resp.user else None
+    if not user_email:
+        logger.warning(
+            f"[ALERT_SCHEDULER] alert id={alert['id']} user={alert['user_id']} has no email"
+        )
+        return
+
+    await send_price_alert(
+        user_email, ticker, alert["condition"], alert["threshold"], price
+    )
+    logger.info(
+        f"[ALERT_SCHEDULER] Sent price alert id={alert['id']} to user={alert['user_id']}"
+    )
+
+
+async def price_alert_scheduler():
+    supabase = await get_supabase()
+
+    logger.info("[ALERT_SCHEDULER]: Starting scheduler...")
+    while True:
+        try:
+            if not is_market_open():
+                sleep_seconds = seconds_until_market_open()
+                logger.info(
+                    f"[ALERT_SCHEDULER] market closed. sleeping {sleep_seconds:.0f}s until open."
+                )
+                await asyncio.sleep(sleep_seconds)
+                continue
+
+            now = sg_time_now()
+            seconds_until_next_minute = 60 - now.second - (now.microsecond / 1000000.0)
+            await asyncio.sleep(seconds_until_next_minute + 5)
+
+            if not is_market_open():
+                continue
+
+            alerts = await get_active_alerts(supabase)
+            if not alerts:
+                continue
+
+            tickers = list({a["stock_ticker"] for a in alerts})
+            cached = await redis_client.hmget("stock:prices", *tickers)
+
+            prices: dict = {}
+            for ticker, raw in zip(tickers, cached):
+                if not raw:
+                    continue
+                prices[ticker] = json.loads(raw) if isinstance(raw, str) else raw
+
+            for alert in alerts:
+                try:
+                    await _process_price_alert(alert, prices, supabase)
+                except Exception as e:
+                    logger.error(
+                        f"[ALERT_SCHEDULER] Failed alert id={alert.get('id')}: {e}"
+                    )
+
+        except Exception as e:
+            logger.exception(f"[ALERT_SCHEDULER_ERROR]: {e}")
             await asyncio.sleep(60)
 
 
@@ -448,6 +542,7 @@ async def lifespan(app: FastAPI):
     digest_scheduler_task = asyncio.create_task(monthly_digest_scheduler())
     email_worker_task = asyncio.create_task(email_job_queue_worker())
     close_scheduler_task = asyncio.create_task(market_close_scheduler())
+    price_alert_scheduler_task = asyncio.create_task(price_alert_scheduler())
     logger.success("[LIFESPAN] Background schedulers are active")
     yield
     minute_scheduler_task.cancel()
@@ -456,6 +551,7 @@ async def lifespan(app: FastAPI):
     digest_scheduler_task.cancel()
     email_worker_task.cancel()
     close_scheduler_task.cancel()
+    price_alert_scheduler_task.cancel()
     try:
         await asyncio.gather(
             minute_scheduler_task,
@@ -464,6 +560,7 @@ async def lifespan(app: FastAPI):
             digest_scheduler_task,
             email_worker_task,
             close_scheduler_task,
+            price_alert_scheduler_task,
             return_exceptions=True,
         )
     except asyncio.CancelledError:

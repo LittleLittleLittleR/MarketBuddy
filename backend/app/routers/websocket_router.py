@@ -102,7 +102,7 @@ async def websocket_prices_endpoint(websocket: WebSocket, token: str | None = No
 
         try:
             async with asyncio.timeout(0.25):  # 250ms max threshold limit
-                cached_prices = await redis_client.hmget("stock:prices", user_tickers)
+                cached_prices = await redis_client.hmget("stock:prices", *user_tickers)
         except (asyncio.TimeoutError, Exception) as cache_err:
             logger.warning(
                 f"[WS_INIT_CACHE_TIMEOUT] Redis hmget slowed down or failed: {cache_err}. Skipping initial catch-up payload."
