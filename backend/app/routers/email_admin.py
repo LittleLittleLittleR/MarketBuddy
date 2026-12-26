@@ -1,13 +1,13 @@
-import hmac
 from typing import Optional
 
 import jwt
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 from loguru import logger
 from pydantic import BaseModel
 
 from app.config import settings
+from app.dependencies.admin import require_admin_secret
 from app.dependencies.supabase_client import get_supabase
 from app.repositories.email_job_repo import EmailJobRepository
 
@@ -20,14 +20,11 @@ class TriggerDigestRequest(BaseModel):
     year: int
 
 
-@router.post("/api/admin/trigger-monthly-digest")
-async def trigger_monthly_digest(
-    body: TriggerDigestRequest,
-    x_admin_secret: Optional[str] = Header(None, alias="X-Admin-Secret"),
-):
-    if not x_admin_secret or not hmac.compare_digest(x_admin_secret, settings.ADMIN_SECRET):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
-
+@router.post(
+    "/api/admin/trigger-monthly-digest",
+    dependencies=[Depends(require_admin_secret)],
+)
+async def trigger_monthly_digest(body: TriggerDigestRequest):
     supabase = await get_supabase()
     repo = EmailJobRepository(supabase)
 

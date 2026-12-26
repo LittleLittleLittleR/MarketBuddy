@@ -43,6 +43,7 @@ from app.services.price_alert_service import (
     is_triggered,
 )
 from app.repositories.email_job_repo import EmailJobRepository
+from app.utils.log_redaction import install_token_redaction
 from app.utils.ticker_validator import note_ticker_result
 from datetime import datetime, timezone
 
@@ -55,6 +56,8 @@ logger.add(
     enqueue=True,
 )
 
+
+install_token_redaction()
 
 redis_client = get_redis()
 
