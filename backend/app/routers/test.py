@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from app.services.websocket_manager import ws_manager
 from app.services.stock_analysis import StockAnalysisService
 from app.dependencies import get_stock_service
+from app.dependencies.admin import require_admin_secret
 from app.dependencies.redis_client import get_redis
 from loguru import logger
 from app.services.video_builder import batch_fetch_chart_data
@@ -17,7 +18,12 @@ from app.services.earnings_service import EarningsService
 from app.services.portfolio_digest_service import PortfolioDigestService
 from app.services.email_service import send_monthly_digest
 
-router = APIRouter(prefix="/api/test", tags=["dev-testing"])
+# these routes read any user's data and start paid jobs, so every one needs the admin secret
+router = APIRouter(
+    prefix="/api/test",
+    tags=["dev-testing"],
+    dependencies=[Depends(require_admin_secret)],
+)
 redis_client = get_redis()
 
 

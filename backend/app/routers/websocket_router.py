@@ -20,9 +20,7 @@ TESTING = False
 @router.websocket("/ws/prices")
 async def websocket_prices_endpoint(websocket: WebSocket, token: str | None = None):
     # Instantly cut connections attempts without a token
-    logger.info(
-        f"[HANDSHAKE_ATTEMPT] Incoming connection. Token param captured: {token}"
-    )
+    logger.info(f"[HANDSHAKE_ATTEMPT] Incoming connection. Token present: {bool(token)}")
     if not token:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
