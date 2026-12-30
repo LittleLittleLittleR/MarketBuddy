@@ -45,7 +45,6 @@ export interface PortfoliolistStockDisplay {
   company_name: string;
   quantity: number;
   average_price: number;
-  profit_loss: number;
   open_price: number | null;
   current_price: number | null;
 }

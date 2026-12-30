@@ -199,7 +199,7 @@ export function TradeTable({ trades }: TradeTableProps) {
             </TableHeader>
             <TableBody>
               {sortedData.map((trade) => (
-                <TableRow key={trade.ticker}>
+                <TableRow key={trade.id}>
                   <TableCell className="text-center font-medium">{trade.ticker}</TableCell>
                   <TableCell
                     className={`text-center font-medium ${trade.side === 'buy' ? 'text-green-500' : 'text-red-500'}`}
