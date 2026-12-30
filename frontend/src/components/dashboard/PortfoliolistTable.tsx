@@ -12,9 +12,10 @@ import {
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRealtimePrice } from '@/context/RealtimePriceContext'
+import { compareCells, profitPerShare } from '@/lib/portfolioMath'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 
-type Row = PortfoliolistStockDisplay & { change_percent: number | null }
+type Row = PortfoliolistStockDisplay & { profit_loss: number | null }
 
 type SortKey = keyof Row
 
@@ -39,17 +40,11 @@ export function PortfoliolistTable({ portfolio }: PortfoliolistTableProps) {
   const portfolioRows = useMemo(() => {
     return {
       name: portfolio.name,
-      stocks: portfolio.stocks.map((stock) => {
-        const change_percent =
-          stock.current_price != null && stock.open_price != null && stock.open_price !== 0
-            ? ((stock.current_price - stock.open_price) / stock.open_price) * 100
-            : null
-
-        return {
-          ...stock,
-          change_percent,
-        } as Row
-      }),
+      // Worked out here, not when loading, so it follows live price updates.
+      stocks: portfolio.stocks.map((stock): Row => ({
+        ...stock,
+        profit_loss: profitPerShare(stock.current_price, stock.average_price),
+      })),
     }
   }, [portfolio])
 
@@ -127,22 +122,22 @@ export function PortfoliolistTable({ portfolio }: PortfoliolistTableProps) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {[
-                    { field: 'ticker', width: 'w-[14%]' },
-                    { field: 'company name', width: 'w-[24%]', hideBelow: 'md' as const },
-                    { field: 'quantity', width: 'w-[12%]' },
-                    { field: 'average price', width: 'w-[16%]', hideBelow: 'sm' as const },
-                    { field: 'current price', width: 'w-[16%]' },
-                    { field: 'P&L', width: 'w-[16%]' },
-                  ].map(({ field, width, hideBelow }) => (
+                  {([
+                    { field: 'ticker', label: 'ticker', width: 'w-[14%]' },
+                    { field: 'company_name', label: 'company name', width: 'w-[24%]', hideBelow: 'md' },
+                    { field: 'quantity', label: 'quantity', width: 'w-[12%]' },
+                    { field: 'average_price', label: 'average price', width: 'w-[16%]', hideBelow: 'sm' },
+                    { field: 'current_price', label: 'current price', width: 'w-[16%]' },
+                    { field: 'profit_loss', label: 'P&L', width: 'w-[16%]' },
+                  ] as { field: SortKey; label: string; width: string; hideBelow?: 'sm' | 'md' }[]).map(({ field, label, width, hideBelow }) => (
                     <TableHead
                       key={field}
                       className={`${width} text-center ${hideBelow === 'md' ? 'hidden md:table-cell' : hideBelow === 'sm' ? 'hidden sm:table-cell' : ''}`}
                     >
-                      <Button variant="ghost" size="sm" onClick={() => handleSort(field as SortKey)} className="w-full px-2">
-                        <span className="capitalize truncate">{field}</span>
+                      <Button variant="ghost" size="sm" onClick={() => handleSort(field)} className="w-full px-2">
+                        <span className="capitalize truncate">{label}</span>
                         <span className="ml-1 inline-block w-4 shrink-0 text-center">
-                          {getSortIndicator(field as SortKey)}
+                          {getSortIndicator(field)}
                         </span>
                       </Button>
                     </TableHead>
@@ -159,16 +154,7 @@ export function PortfoliolistTable({ portfolio }: PortfoliolistTableProps) {
                       return 0
                     }
 
-                    const aValue = a[sortConfig.key]
-                    const bValue = b[sortConfig.key]
-
-                    if (typeof aValue === 'number' && typeof bValue === 'number') {
-                      return sortConfig.direction === 'asc' ? aValue - bValue : bValue - aValue
-                    }
-
-                    return sortConfig.direction === 'asc'
-                      ? String(aValue).localeCompare(String(bValue))
-                      : String(bValue).localeCompare(String(aValue))
+                    return compareCells(a[sortConfig.key], b[sortConfig.key], sortConfig.direction)
                   })
                   .map((stock) => (
                     <TableRow
@@ -182,12 +168,12 @@ export function PortfoliolistTable({ portfolio }: PortfoliolistTableProps) {
                       <TableCell className="hidden text-center sm:table-cell">${stock.average_price.toFixed(2)}</TableCell>
                       <TableCell className="text-center">{stock.current_price != null ? `$${stock.current_price.toFixed(2)}` : 'N/A'}</TableCell>
                       <TableCell
-                        className={`text-center font-medium ${stock.profit_loss > 0 ? 'text-green-500'
-                          : stock.profit_loss < 0 ? 'text-red-500'
+                        className={`text-center font-medium ${stock.profit_loss != null && stock.profit_loss > 0 ? 'text-green-500'
+                          : stock.profit_loss != null && stock.profit_loss < 0 ? 'text-red-500'
                           : 'text-gray-500'
                           }`}
                       >
-                        {stock.profit_loss.toFixed(2)}
+                        {stock.profit_loss != null ? stock.profit_loss.toFixed(2) : 'N/A'}
                       </TableCell>
                     </TableRow>
                   ))}

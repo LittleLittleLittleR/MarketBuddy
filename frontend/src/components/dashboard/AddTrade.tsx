@@ -32,7 +32,9 @@ export function AddTradePopup({ isOpen, onClose, portfolioId }: AddTradePopupPro
       await tradeHooks.addTrade(payload)
     },
     onSuccess: (_, variables) => {
+      // Refresh both tabs: holdings (Overview) and the trade list (Trades).
       queryClient.invalidateQueries({ queryKey: ['portfolioPrices'] })
+      queryClient.invalidateQueries({ queryKey: ['tradeByPortfolio'] })
       // Subscribe to real-time prices for the new ticker immediately.
       // Only on buy — a sell doesn't open a new position.
       if (variables.side === 'buy') {

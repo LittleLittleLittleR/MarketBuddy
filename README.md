@@ -15,6 +15,21 @@ A containerized web application that automates stock market data collection and 
 uvicorn app.main:app --reload
 ```
 
+## Frontend Setup
+
+```bash
+(frontend folder): npm ci
+npm run dev
+```
+
+Check a change before pushing it:
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
 ## Architecture
 
 `main.py` is the entry file for FastAPI Server

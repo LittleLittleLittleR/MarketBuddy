@@ -2,6 +2,7 @@ import { portfolioService } from "@/db/portfolio"
 import { stockService } from "@/db/stock";
 import { tradeService } from "@/db/trade"
 import { fetchTickerPrices } from "@/api/ticker"
+import { calculateHolding } from "@/lib/portfolioMath"
 import type { PortfolioListDisplay, PortfoliolistStockDisplay } from "@/types/stock"
 
 const fetchStocks = async () => {
@@ -38,21 +39,7 @@ const fetchStocks = async () => {
         const stockInfo = await stockService.getStockByID(ticker)
         const tickerTrades = trades.filter((trade) => trade.ticker === ticker)
 
-        let totalquantity = 0
-        let averageSum = 0
-
-        for (const trade of tickerTrades) {
-          if (trade.side === 'buy') {
-            averageSum += trade.quantity * trade.entry_cost
-            totalquantity += trade.quantity
-          } else if (trade.side === 'sell') {
-            const averagePriceBeforeSell = totalquantity > 0 ? averageSum / totalquantity : 0
-            totalquantity = totalquantity - trade.quantity
-            averageSum = averagePriceBeforeSell * totalquantity
-          }
-        }
-
-        const averagePrice = totalquantity > 0 ? averageSum / totalquantity : 0
+        const { quantity, averagePrice } = calculateHolding(tickerTrades)
 
         const live = prices[ticker.toUpperCase()]
         const current_price = live?.price ?? null
@@ -61,9 +48,8 @@ const fetchStocks = async () => {
         return {
           ticker: stockInfo.ticker,
           company_name: stockInfo.company_name,
-          quantity: totalquantity,
+          quantity,
           average_price: averagePrice,
-          profit_loss: (current_price ?? 0) - averagePrice,
           open_price,
           current_price,
         }
